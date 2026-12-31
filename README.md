@@ -20,7 +20,7 @@ GitHub Repository
       ├── GitHub Actions: security-scan (every PR, pushes to main touching app/, weekly schedule)
       ├── Dependabot (weekly PRs for pip packages and the base image)
       │
-      │  trigger (push to main only; PR builds are disabled)
+      │  trigger (push to main changing app/ or the pipeline file; PR builds are disabled)
       ▼
 Azure DevOps Pipeline (self-hosted agent)
       │
