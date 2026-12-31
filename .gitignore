@@ -32,6 +32,7 @@ Thumbs.db
 *.jpg
 *.jpeg
 *.gif
+!docs/*.png
 
 # Python
 __pycache__/
