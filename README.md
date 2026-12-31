@@ -1,6 +1,6 @@
 # azure-ado-delivery-pipeline
 
-A CI/CD pipeline using Azure DevOps as the orchestration layer, GitHub as the source control platform, and Azure Container Apps as the deployment target.
+A release pipeline that builds a container image once, scans it, and deploys that same image to Azure Container Apps only after approval. GitHub holds the code, Azure DevOps controls the release, and no Azure credentials are stored.
 
 ## Overview
 
@@ -13,10 +13,10 @@ The pipeline enforces a delivery process rather than just running automation. No
 ```
 GitHub Repository
       │
-      ├── GitHub Actions: security-scan (every PR touching app/, weekly schedule)
+      ├── GitHub Actions: security-scan (every PR, pushes to main touching app/, weekly schedule)
       ├── Dependabot (weekly PRs for pip packages and the base image)
       │
-      │  trigger (pull request validation, push to main)
+      │  trigger (push to main only; PR builds are disabled)
       ▼
 Azure DevOps Pipeline (self-hosted agent)
       │
@@ -29,7 +29,7 @@ Azure DevOps Pipeline (self-hosted agent)
       ├── Stage 2: Push to ACR
       │     ├── Image loaded from artifact (same build that was scanned)
       │     ├── Image pushed to ACR
-      │     └── Digest validated post-push
+      │     └── Digest read back from ACR after the push
       │
       └── Stage 3: Deploy to Container Apps
             └── Approval gate → az containerapp update
@@ -67,6 +67,8 @@ Runtime (eastus2)
 
 **Self-hosted agent, with scanning that does not depend on it.** ADO runs on a self-hosted agent in the Default pool, because Microsoft-hosted agents are not available in this organisation. The agent machine is not always on, so the GitHub Actions `security-scan` workflow scans every PR and runs weekly on GitHub-hosted runners regardless. Because the agent keeps Docker layers between runs, ADO builds use `--pull --no-cache`, so the base image and the OS patch step are always fresh.
 
+**PR builds disabled in Azure DevOps.** The pipeline sets `pr: none` because this is a public repository and the agent is self-hosted. A pull request could otherwise run untrusted code on the agent machine. Pull requests are scanned by GitHub Actions on GitHub-hosted runners instead, and Azure DevOps runs only once a change reaches main.
+
 **Landing zone integration.** The project consumes the landing zone's network through data sources and never manages it. For the duration of this project, `snet-containers` in the landing zone is delegated to `Microsoft.App/environments` instead of Container Instances. That change lives in the landing zone repository and is reverted when this project is retired.
 
 ## Repository Structure
@@ -98,15 +100,15 @@ azure-ado-delivery-pipeline/
 
 All project resources are provisioned via Terraform in a dedicated resource group. Remote state is stored in the platform state storage account, following the landing zone project's pattern.
 
-| Resource                   | Name                       | Purpose                                                                  |
-| -------------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| Resource Group             | rg-project2                | Contains all project resources                                           |
-| Azure Container Registry   | acrproject2                | Stores container images                                                  |
-| User-assigned identity     | id-ca-fastapi              | Used by the Container App for ACR pull and Key Vault access              |
-| Container Apps Environment | cae-project2               | Workload profiles (Consumption), in `snet-containers`, logs to central Log Analytics |
-| Container App              | ca-fastapi                 | Deployment target                                                        |
-| Key Vault                  | kv-ado-project2            | Stores `app-secret`; RBAC authorisation; public access limited to the deployer IP |
-| Private endpoint           | pe-kv-ado-project2         | Private path from the spoke to the vault                                 |
+| Resource                   | Name               | Purpose                                                                              |
+| -------------------------- | ------------------ | ------------------------------------------------------------------------------------ |
+| Resource Group             | rg-project2        | Contains all project resources                                                       |
+| Azure Container Registry   | acrproject2        | Stores container images                                                              |
+| User-assigned identity     | id-ca-fastapi      | Used by the Container App for ACR pull and Key Vault access                          |
+| Container Apps Environment | cae-project2       | Workload profiles (Consumption), in `snet-containers`, logs to central Log Analytics |
+| Container App              | ca-fastapi         | Deployment target                                                                    |
+| Key Vault                  | kv-ado-project2    | Stores `app-secret`; RBAC authorisation; public access limited to the deployer IP    |
+| Private endpoint           | pe-kv-ado-project2 | Private path from the spoke to the vault                                             |
 
 Consumed from the landing zone (read-only data sources): `vnet-workloads`, `snet-containers`, `snet-compute`, the `privatelink.vaultcore.azure.net` zone, and the `law-platform` Log Analytics workspace.
 
@@ -124,8 +126,8 @@ The pipeline references a variable group named `project2-vars` defined in ADO Li
 | ACR_LOGIN_SERVER   | acrproject2.azurecr.io |
 | RESOURCE_GROUP     | rg-project2            |
 | CONTAINER_APP_NAME | ca-fastapi             |
-| APP_ENV            | production             |
-| APP_REGION         | eastus2                |
+
+The app's own environment variables (`APP_ENV`, `APP_REGION`) are set by Terraform, not by the pipeline.
 
 The ADO service connection to Azure uses workload identity federation scoped to the subscription. The GitHub service connection uses OAuth.
 
@@ -135,7 +137,7 @@ Trivy is pinned to the same version (`0.69.3`) in the ADO pipeline and the GitHu
 
 ### Prerequisites
 
-- Azure subscription with Contributor access
+- Azure subscription with Contributor and User Access Administrator (or Owner), because Terraform creates role assignments
 - The landing zone deployed: `vnet-workloads` with `snet-containers` delegated to `Microsoft.App/environments`, `snet-compute`, and the hub `privatelink.vaultcore.azure.net` zone linked to the spoke
 - Azure DevOps organisation at dev.azure.com/moshstaq
 - GitHub repository cloned
@@ -219,8 +221,8 @@ A successful `/secret-check` response validates the full chain end to end: the u
 
 ## Related Repositories
 
-| Repository         | Relationship                                                     |
-| ------------------ | ---------------------------------------------------------------- |
-| stratum-platform   | Internal developer platform, the current focus of this portfolio |
-| azure-landing-zone | Azure platform foundation; provides the network this project uses |
-| aws-landing-zone   | AWS platform foundation                                          |
+| Repository                                                           | Relationship                                                      |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [stratum-platform](https://github.com/moshstaq/stratum-platform)     | Internal developer platform, the current focus of this portfolio  |
+| [azure-landing-zone](https://github.com/moshstaq/azure-landing-zone) | Azure platform foundation; provides the network this project uses |
+| [aws-landing-zone](https://github.com/moshstaq/aws-landing-zone)     | AWS platform foundation                                           |
