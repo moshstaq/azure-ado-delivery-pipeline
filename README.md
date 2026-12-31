@@ -8,6 +8,10 @@ GitHub hosts the source code and Azure DevOps governs the delivery process, the 
 
 The pipeline enforces a delivery process rather than just running automation. No image reaches the registry without passing a vulnerability gate, and no deployment occurs without explicit approval. The application reads its secret from a Key Vault that it reaches only over a private endpoint.
 
+![Completed run: Build and Scan, Push to ACR, Deploy with one check passed](docs/pipeline-run.png)
+
+_A completed run: build and scan, push, then deploy after approval._
+
 ## Architecture
 
 ```
@@ -179,7 +183,7 @@ In ADO, create a new pipeline pointing to this repository and select `.azure/pip
 
 ### 5. Run and verify
 
-Push a change to main. The pipeline triggers automatically. Approve the deployment gate in ADO when Stage 2 completes. Then:
+After a fresh `terraform apply`, run the pipeline manually from Azure DevOps. After that, pushes to main trigger it automatically, but only when `app/` or `.azure/pipeline.yml` changes. Approve the deployment gate in ADO when Stage 2 completes. Then:
 
 ```bash
 FQDN=$(az containerapp show -n ca-fastapi -g rg-project2 --query properties.configuration.ingress.fqdn -o tsv)
